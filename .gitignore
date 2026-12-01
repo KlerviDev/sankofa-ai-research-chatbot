@@ -221,3 +221,27 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node / frontend
+node_modules/
+.next/
+.nuxt/
+.vite/
+.turbo/
+coverage/
+npm-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Environment files (keep the example)
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Data: privacy and licensing (user uploads and corpus files stay out of Git)
+data/*
+!data/.gitkeep
+!data/README.md
