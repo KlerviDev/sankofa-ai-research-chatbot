@@ -1,1 +1,121 @@
+name: CI
+
+# Skeleton CI (deliverable D2). It runs on every pull request and on pushes to main.
+# It adapts to what exists: Python checks only run once Python code is present,
+# frontend checks only once frontend/package.json exists. Extend it as the stack is chosen (D1).
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repo-hygiene:
+    name: Repository structure and secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required files and folders
+        run: |
+          missing=0
+          for p in README.md CONTRIBUTING.md backend engine frontend data docs; do
+            if [ ! -e "$p" ]; then
+              echo "::error::Missing required path: $p"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Block committed secrets and private data
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Environment files must not be committed:"
+            echo "$bad"
+            exit 1
+          fi
+          data=$(git ls-files data | grep -vE '^data/(\.gitkeep|README\.md)$' || true)
+          if [ -n "$data" ]; then
+            echo "::error::Files under data/ are not allowed in Git (privacy and licensing). Only .gitkeep and README.md:"
+            echo "$data"
+            exit 1
+          fi
+
+  python:
+    name: Python (engine and backend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect Python code
+        id: detect
+        run: |
+          if find engine backend -name '*.py' -not -path '*/.venv/*' 2>/dev/null | grep -q .; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No Python code yet, skipping."
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.detect.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Install tools and dependencies
+        if: steps.detect.outputs.found == 'true'
+        run: |
+          python -m pip install --upgrade pip ruff pytest
+          for f in engine/requirements.txt backend/requirements.txt; do
+            if [ -f "$f" ]; then pip install -r "$f"; fi
+          done
+
+      - name: Lint (ruff)
+        if: steps.detect.outputs.found == 'true'
+        run: ruff check engine backend
+
+      - name: Tests (pytest)
+        if: steps.detect.outputs.found == 'true'
+        run: |
+          set +e
+          pytest
+          code=$?
+          # Exit code 5 means "no tests collected": accepted for now, to be removed once tests exist.
+          if [ "$code" -eq 5 ]; then echo "No tests yet."; exit 0; fi
+          exit $code
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect frontend project
+        id: detect
+        run: |
+          if [ -f frontend/package.json ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No frontend/package.json yet, skipping."
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.found == 'true'
+        with:
+          node-version: "20"
+
+      - name: Install, lint, test, build
+        if: steps.detect.outputs.found == 'true'
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run lint --if-present
+          npm test --if-present
+          npm run build --if-present
 
